@@ -177,16 +177,12 @@ jobs:
       - name: "phpcbf on the example, forbidding @author"
         working-directory: cs
         run: |
-          cat > ../ruleset.xml <<'X'
-          <?xml version="1.0"?><ruleset name="x"><config name="installed_paths" value="../../slevomat/coding-standard"/>
-          <rule ref="./cs/SlevomatCodingStandard/Sniffs/Commenting/ForbiddenAnnotationsSniff.php"><properties><property name="forbiddenAnnotations" type="array"><element value="@author"/></property></properties></rule></ruleset>
-          X
-          sed -i 's/^ *//' ../ruleset.xml
+          cp "$H/ruleset.xml" ..
           for p in released base branch; do
             rm -r vendor/phpstan/phpdoc-parser/src
             if [ $p = released ]; then cp -r ../released-src vendor/phpstan/phpdoc-parser/src; else cp -r ../$p/src vendor/phpstan/phpdoc-parser/src; fi
             cp "$H/demo.php" ../demo-$p.php; echo "=== $p"
-            php vendor/bin/phpcbf --standard=../ruleset.xml ../demo-$p.php || true
+            php bin/phpcbf --standard=../ruleset.xml ../demo-$p.php || true
             diff -U20 "$H/demo.php" ../demo-$p.php || true
             echo "RESULT phpcbf with the $p parser: @author left $(grep -c @author ../demo-$p.php || true), @see left $(grep -c @see ../demo-$p.php || true)"
           done
@@ -203,13 +199,19 @@ jobs:
         working-directory: cs
         run: |
           git apply -v "$H/slevomat-cases.patch"; git diff --stat
+          sed -E 's/stopOn[A-Za-z]+="true"//' phpunit.xml.dist > phpunit-all.xml # run all cases, also after a failure
           for p in released branch; do
             rm -r vendor/phpstan/phpdoc-parser/src
             if [ $p = released ]; then cp -r ../released-src vendor/phpstan/phpdoc-parser/src; else cp -r ../$p/src vendor/phpstan/phpdoc-parser/src; fi
-            rc=0; bin/phpunit --no-coverage --filter '/(DocCommentSpacingSniffTest|ForbiddenAnnotationsSniffTest)::/' > ../cases-$p.log 2>&1 || rc=$?
+            rc=0; bin/phpunit -c phpunit-all.xml --colors=never --no-coverage --filter '/(DocCommentSpacingSniffTest|ForbiddenAnnotationsSniffTest)::/' > ../cases-$p.log 2>&1 || rc=$?
             cat ../cases-$p.log; echo "RESULT cases with the $p parser exit $rc"
             if [ $p = released ]; then test $rc -eq 1; else test $rc -eq 0; fi
           done
+          grep -E '^Tests: 13, .*Failures: 3\.' ../cases-released.log
+          for t in DocCommentSpacingSniffTest::testDefaultSettingsNoErrors DocCommentSpacingSniffTest::testAnnotationsGroupsNoErrors ForbiddenAnnotationsSniffTest::testForbiddenAnnotations; do
+            grep -E "^[0-9]+\) .*$t" ../cases-released.log
+          done
+          grep -F 'OK (13 tests' ../cases-branch.log
 
   merges:
     name: "Merge with the open pull requests 314 and 364"

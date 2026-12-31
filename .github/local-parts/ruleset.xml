@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<ruleset name="Example">
+<autoload>./cs/autoload-bootstrap.php</autoload>
+<rule ref="./cs/SlevomatCodingStandard/Sniffs/Commenting/ForbiddenAnnotationsSniff.php">
+<properties><property name="forbiddenAnnotations" type="array"><element value="@author"/></property></properties>
+</rule>
+</ruleset>

@@ -22,7 +22,7 @@ if mode == 'suites':
     good = not A[1] and not B[1] and total(B) == total(A) + 3 and len(A[0]) > 1000 and len(A[2]) == len(B[2])
 else:
     want = [('testLinesAndIndexes', '#10', '2 is identical to 3.'), ('testLinesAndIndexes', '#11', '2 is identical to 4.'), ('testDeepNodesLinesAndIndexes', '#4', '5 is identical to 6.')]
-    hit = [w for w in want if any(k.startswith(f'PhpDocParserTest::{w[0]} with data set {w[1]} ') and 'Failed asserting that ' + w[2] in v for k, v in A[1].items())]
+    hit = [w for w in want if any((k + ' ').startswith(f'PhpDocParserTest::{w[0]} with data set {w[1]} ') and 'Failed asserting that ' + w[2] in v for k, v in A[1].items())]
     good = len(hit) == 3 and len(A[1]) == 3 and not B[1] and total(A) == total(B)
 print('CHECK', mode, 'as expected' if good else 'NOT AS EXPECTED')
 sys.exit(not good)
