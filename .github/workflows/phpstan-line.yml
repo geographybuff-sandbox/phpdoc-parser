@@ -1,0 +1,29 @@
+name: "Line that PHPStan reports"
+
+on:
+  push:
+    branches: ["ci/quote-lines-phpstan"]
+
+permissions:
+  contents: read
+
+jobs:
+  phpstan:
+    name: "Released PHPStan on an invalid @param after a quote over two lines"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with: {coverage: none, php-version: "8.3"}
+      - run: |
+          grep PRETTY_NAME /etc/os-release; php -v
+          mkdir t && cd t && composer require --no-interaction --no-progress phpstan/phpstan:2.4.1
+          vendor/bin/phpstan --version
+          for f in quote no-quote; do
+            cat -n ../.github/local-parts/$f.php
+            rc=0; vendor/bin/phpstan analyse --level=5 --no-progress --error-format=raw ../.github/local-parts/$f.php > $f.txt || rc=$?
+            cat $f.txt; test $rc -eq 1
+            echo "RESULT $f.php: the tag is on line $(grep -n '(int' ../.github/local-parts/$f.php | cut -d: -f1), PHPStan reports line $(grep -oP 'php:\K[0-9]+(?=:PHPDoc tag @param has invalid value)' $f.txt)"
+          done | tee ../out.txt
+          grep -x 'RESULT quote.php: the tag is on line 8, PHPStan reports line 7' ../out.txt
+          grep -x 'RESULT no-quote.php: the tag is on line 8, PHPStan reports line 8' ../out.txt
