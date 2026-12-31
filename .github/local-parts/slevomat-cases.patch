@@ -1,0 +1,110 @@
+diff --git a/tests/Sniffs/Commenting/ForbiddenAnnotationsSniffTest.php b/tests/Sniffs/Commenting/ForbiddenAnnotationsSniffTest.php
+index 94acd19c..2a3bc222 100644
+--- a/tests/Sniffs/Commenting/ForbiddenAnnotationsSniffTest.php
++++ b/tests/Sniffs/Commenting/ForbiddenAnnotationsSniffTest.php
+@@ -21,9 +21,9 @@ class ForbiddenAnnotationsSniffTest extends TestCase
+ 			'forbiddenAnnotations' => ['@see', '@throws', '@Route'],
+ 		]);
+ 
+-		self::assertSame(10, $report->getErrorCount());
++		self::assertSame(11, $report->getErrorCount());
+ 
+-		foreach ([5, 6, 20, 21, 30, 32, 45, 53, 66, 75] as $line) {
++		foreach ([5, 6, 20, 21, 30, 32, 45, 53, 66, 75, 85] as $line) {
+ 			self::assertSniffError($report, $line, ForbiddenAnnotationsSniff::CODE_ANNOTATION_FORBIDDEN);
+ 		}
+ 
+diff --git a/tests/Sniffs/Commenting/data/docCommentSpacingAnnotationsGroupsNoErrors.php b/tests/Sniffs/Commenting/data/docCommentSpacingAnnotationsGroupsNoErrors.php
+index 1abbce69..89cb9725 100644
+--- a/tests/Sniffs/Commenting/data/docCommentSpacingAnnotationsGroupsNoErrors.php
++++ b/tests/Sniffs/Commenting/data/docCommentSpacingAnnotationsGroupsNoErrors.php
+@@ -67,4 +67,15 @@ class Whatever
+ 
+ 	}
+ 
++	/**
++	 * x - y"
++	 * z - m"
++	 *
++	 * @param string $a
++	 * @param string $b
++	 */
++	public function quotesOnMultipleLines($a, $b)
++	{
++	}
++
+ }
+diff --git a/tests/Sniffs/Commenting/data/docCommentSpacingDefaultSettingsNoErrors.php b/tests/Sniffs/Commenting/data/docCommentSpacingDefaultSettingsNoErrors.php
+index 31fdb719..63a94919 100644
+--- a/tests/Sniffs/Commenting/data/docCommentSpacingDefaultSettingsNoErrors.php
++++ b/tests/Sniffs/Commenting/data/docCommentSpacingDefaultSettingsNoErrors.php
+@@ -63,4 +63,28 @@ class Whatever
+ 	{
+ 	}
+ 
++	/**
++	 * `"= "`
++	 * a
++	 * "
++	 *
++	 * @package foo
++	 */
++	public function quotesOnMultipleLines()
++	{
++	}
++
++	/**
++	 * "
++	 * "
++	 * "
++	 * "
++	 *
++	 * @param int $timeout
++	 *   X
++	 */
++	public function multipleQuotesOnMultipleLines($timeout)
++	{
++	}
++
+ }
+diff --git a/tests/Sniffs/Commenting/data/forbiddenAnnotations.fixed.php b/tests/Sniffs/Commenting/data/forbiddenAnnotations.fixed.php
+index 7d37a69b..3bf8bf99 100644
+--- a/tests/Sniffs/Commenting/data/forbiddenAnnotations.fixed.php
++++ b/tests/Sniffs/Commenting/data/forbiddenAnnotations.fixed.php
+@@ -58,4 +58,15 @@ class Foo
+ 	{
+ 	}
+ 
++	/**
++	 * Returns "the
++	 * full" name.
++	 *
++	 * @link https://www.slevomat.cz
++	 * @return string
++	 */
++	public function quotesOnMultipleLines()
++	{
++	}
++
+ }
+diff --git a/tests/Sniffs/Commenting/data/forbiddenAnnotations.php b/tests/Sniffs/Commenting/data/forbiddenAnnotations.php
+index ab58e2d3..1e92738a 100644
+--- a/tests/Sniffs/Commenting/data/forbiddenAnnotations.php
++++ b/tests/Sniffs/Commenting/data/forbiddenAnnotations.php
+@@ -77,4 +77,16 @@ class Foo
+ 	{
+ 	}
+ 
++	/**
++	 * Returns "the
++	 * full" name.
++	 *
++	 * @link https://www.slevomat.cz
++	 * @see https://www.slevomat.cz
++	 * @return string
++	 */
++	public function quotesOnMultipleLines()
++	{
++	}
++
+ }

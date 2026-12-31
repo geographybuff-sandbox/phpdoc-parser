@@ -1,0 +1,232 @@
+name: "Base and branch"
+
+on:
+  push:
+    branches: ["ci/quote-lines-local-parts"]
+
+permissions:
+  contents: read
+
+env:
+  BASE: 1828a1da28608bac8db534397b886ff610fd4e10
+  BRANCH: 739471edb4394ebd89eb9908cdae60962b68e4c5
+  H: ${{ github.workspace }}/harness/.github/local-parts
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: "Lint, tests, PHPStan (${{ matrix.os }}, PHP ${{ matrix.php }})"
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ["ubuntu-24.04"]
+        php: ["7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"]
+        include:
+          - {os: "windows-latest", php: "7.4"}
+          - {os: "windows-latest", php: "8.3"}
+          - {os: "windows-latest", php: "8.5"}
+    steps:
+      - run: git config --global core.autocrlf input
+      - uses: actions/checkout@v7
+        with: {path: harness}
+      - &base
+        uses: actions/checkout@v7
+        with: {path: base, ref: "${{ env.BASE }}"}
+      - &branch
+        uses: actions/checkout@v7
+        with: {path: branch, ref: "${{ env.BRANCH }}"}
+      - uses: shivammathur/setup-php@v2
+        with: {coverage: none, php-version: "${{ matrix.php }}", extensions: mbstring}
+      - &hashes
+        name: "Commits and versions"
+        run: |
+          for d in base branch; do echo "RESULT $d = $(git -C $d rev-parse HEAD)"; done
+          test "$(git -C base rev-parse HEAD)" = "$BASE"
+          test "$(git -C branch rev-parse HEAD)" = "$BRANCH"
+          git -C branch fetch -q --depth=2 origin "$BRANCH"
+          test "$(git -C branch rev-parse HEAD^)" = "$BASE"
+          git -C branch diff --stat HEAD^ HEAD
+          grep PRETTY_NAME /etc/os-release || true
+          php -v
+      - name: "Turkish locale"
+        if: runner.os == 'Linux'
+        run: sudo locale-gen tr_TR.UTF-8
+      - name: "Install"
+        run: for d in base branch; do (cd $d && composer update --no-interaction --no-progress); done
+      - name: "make lint"
+        run: for d in base branch; do make -C $d lint; echo "RESULT lint $d exit 0"; done
+      - name: "make phpstan"
+        if: runner.os == 'Linux'
+        run: for d in base branch; do make -C $d phpstan; echo "RESULT phpstan $d exit 0"; done
+      - name: "phpunit, the whole suite on both"
+        run: |
+          for d in base branch; do (cd $d && php vendor/bin/phpunit --log-junit ../$d.xml); echo "RESULT phpunit $d exit 0"; done
+          python "$H/junit.py" suites base.xml branch.xml
+      - name: "phpunit, tests of the branch on the sources of the base: exactly the three new cases must fail"
+        run: |
+          rm -r base/tests && cp -r branch/tests base/tests
+          git -C base status --short
+          rc=0; (cd base && php vendor/bin/phpunit --log-junit ../old-lexer-new-tests.xml) || rc=$?
+          echo "RESULT phpunit exit $rc"; test $rc -eq 1
+          python "$H/junit.py" oldlexer old-lexer-new-tests.xml branch.xml
+
+  grammars:
+    name: "Tests with the grammar toolchain (PHP ${{ matrix.php }})"
+    runs-on: ubuntu-24.04
+    strategy: {fail-fast: false, matrix: {php: ["8.4", "8.5", "8.6"]}}
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: harness}
+      - *base
+      - *branch
+      - uses: shivammathur/setup-php@v2
+        with: {coverage: none, php-version: "${{ matrix.php }}"}
+      - *hashes
+      - run: sudo locale-gen tr_TR.UTF-8
+      - name: "Tests"
+        run: |
+          for d in base branch; do (cd $d && composer update --no-interaction --no-progress && make grammars-install && php vendor/bin/phpunit --log-junit ../$d.xml); echo "RESULT phpunit $d exit 0"; done
+          python "$H/junit.py" suites base.xml branch.xml
+
+  coding-standard:
+    name: "Coding standard"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: harness}
+      - *base
+      - *branch
+      - uses: shivammathur/setup-php@v2
+        with: {coverage: none, php-version: "8.2"}
+      - *hashes
+      - name: "make cs"
+        run: |
+          for d in base branch; do
+            (cd $d && composer install --no-interaction --no-progress && make cs-install && git -C build-cs log -1 --format='build-cs %H' && make cs)
+            echo "RESULT cs $d exit 0"
+          done
+
+  lines:
+    name: "Line numbers of 200,000 random inputs and of real doc comments"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: harness}
+      - *base
+      - *branch
+      - uses: shivammathur/setup-php@v2
+        with: {coverage: none, php-version: "8.3"}
+      - *hashes
+      - name: "Compare the lexers"
+        run: |
+          (cd base && composer update --no-interaction --no-progress && make cs-install && make bench-install)
+          php -d memory_limit=2G "$H/lines.php" "$PWD/base" "$PWD/branch"
+
+  tally:
+    name: "Tally (PHP ${{ matrix.php }})"
+    runs-on: ubuntu-24.04
+    strategy: {fail-fast: false, matrix: {php: ["8.3", "8.5"]}}
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: harness}
+      - *base
+      - *branch
+      - uses: shivammathur/setup-php@v2
+        with: {coverage: none, php-version: "${{ matrix.php }}", extensions: posix}
+      - *hashes
+      - name: "Three runs each: base, branch, and the variant with elseif in the loop"
+        run: |
+          cp -r base elseif && python3 "$H/variant.py" elseif/src/Lexer/Lexer.php && git -C elseif diff
+          for d in base branch elseif; do (cd $d && composer install -q --no-interaction --no-progress && make bench-install); done
+          for i in 1 2 3; do for d in base branch elseif; do
+            echo "=== run $i, $d"; rc=0
+            (cd $d && php tools/tally/vendor/bin/tally run --output=tmp/tally-results) || rc=$?
+            echo "RESULT tally run $i $d exit $rc"
+            if [ $d != elseif ]; then test $rc -eq 0; fi
+          done; done
+          find base/tmp/tally-results | head -20
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: "tally-${{ matrix.php }}", path: "*/tmp/tally-results"}
+
+  slevomat:
+    name: "Slevomat Coding Standard"
+    runs-on: ubuntu-24.04
+    env:
+      SLEVOMAT: 47b3cc4
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: harness}
+      - *base
+      - *branch
+      - uses: shivammathur/setup-php@v2
+        with: {coverage: none, php-version: "8.3"}
+      - *hashes
+      - name: "Install Slevomat master"
+        run: |
+          git clone -q https://github.com/slevomat/coding-standard.git cs && cd cs && git checkout -q $SLEVOMAT
+          git log -1 --format='RESULT slevomat %H %s'
+          composer config --unset platform
+          composer install --no-interaction --no-progress
+          composer show phpstan/phpdoc-parser | grep -E '^(name|versions)'
+          cp -r vendor/phpstan/phpdoc-parser/src ../released-src
+      - name: "phpcbf on the example, forbidding @author"
+        working-directory: cs
+        run: |
+          cat > ../ruleset.xml <<'X'
+          <?xml version="1.0"?><ruleset name="x"><config name="installed_paths" value="../../slevomat/coding-standard"/>
+          <rule ref="./cs/SlevomatCodingStandard/Sniffs/Commenting/ForbiddenAnnotationsSniff.php"><properties><property name="forbiddenAnnotations" type="array"><element value="@author"/></property></properties></rule></ruleset>
+          X
+          sed -i 's/^ *//' ../ruleset.xml
+          for p in released base branch; do
+            rm -r vendor/phpstan/phpdoc-parser/src
+            if [ $p = released ]; then cp -r ../released-src vendor/phpstan/phpdoc-parser/src; else cp -r ../$p/src vendor/phpstan/phpdoc-parser/src; fi
+            cp "$H/demo.php" ../demo-$p.php; echo "=== $p"
+            php vendor/bin/phpcbf --standard=../ruleset.xml ../demo-$p.php || true
+            diff -U20 "$H/demo.php" ../demo-$p.php || true
+            echo "RESULT phpcbf with the $p parser: @author left $(grep -c @author ../demo-$p.php || true), @see left $(grep -c @see ../demo-$p.php || true)"
+          done
+          for p in released base; do ! grep -E '@see|@author' ../demo-$p.php; done
+          grep @see ../demo-branch.php; ! grep @author ../demo-branch.php
+      - name: "Whole suite with the parser of the base and of the branch"
+        working-directory: cs
+        run: |
+          for p in base branch; do
+            rm -r vendor/phpstan/phpdoc-parser/src && cp -r ../$p/src vendor/phpstan/phpdoc-parser/src
+            bin/phpunit --no-coverage; echo "RESULT slevomat suite with the $p parser exit 0"
+          done
+      - name: "The comments of the three issues as cases: must fail with the released parser and pass with the branch"
+        working-directory: cs
+        run: |
+          git apply -v "$H/slevomat-cases.patch"; git diff --stat
+          for p in released branch; do
+            rm -r vendor/phpstan/phpdoc-parser/src
+            if [ $p = released ]; then cp -r ../released-src vendor/phpstan/phpdoc-parser/src; else cp -r ../$p/src vendor/phpstan/phpdoc-parser/src; fi
+            rc=0; bin/phpunit --no-coverage --filter '/(DocCommentSpacingSniffTest|ForbiddenAnnotationsSniffTest)::/' > ../cases-$p.log 2>&1 || rc=$?
+            cat ../cases-$p.log; echo "RESULT cases with the $p parser exit $rc"
+            if [ $p = released ]; then test $rc -eq 1; else test $rc -eq 0; fi
+          done
+
+  merges:
+    name: "Merge with the open pull requests 314 and 364"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with: {ref: "${{ env.BRANCH }}", fetch-depth: 0}
+      - run: |
+          test "$(git rev-parse HEAD)" = "$BRANCH"; echo "RESULT branch = $(git rev-parse HEAD)"
+          git fetch -q https://github.com/phpstan/phpdoc-parser.git refs/pull/314/head:p314 refs/pull/364/head:p364
+          for n in 364 314; do
+            for s in "$BASE" "$BRANCH"; do
+              rc=0; git merge-tree --write-tree --name-only --no-messages "$s" p$n > out.txt || rc=$?
+              echo "RESULT ${s:0:8} with #$n ($(git rev-parse --short p$n)): exit $rc, conflicts: $(tail -n +2 out.txt | tr '\n' ' ')"
+              cp out.txt $n-${s:0:8}.txt; echo $rc > $n-${s:0:8}.rc
+            done
+          done
+          test "$(cat 364-739471ed.rc)" = 0
+          test "$(cat 314-739471ed.rc)" = 1
+          grep -x src/Lexer/Lexer.php 314-739471ed.txt
